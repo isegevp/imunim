@@ -99,6 +99,11 @@ const Core = (() => {
     const r = run(c[today] ? today : addDays(today, -1)), w = weekOf(today); let max = r.n; Object.keys(c).forEach(d => { if (!c[addDays(d, 1)] && d <= today) max = Math.max(max, run(d).n); });
     return { n: r.n, best: max, free: !r.free[w], today: !!c[today], c };
   }
+  function diary(db) { // מה היה בכל יום. ביומן הישן יש אימונים שרשומים רק לפי שבוע
+    const day = {}, week = {}; db.sets.forEach(s => { if (s[S.date]) (day[s[S.date]] ||= []).push(s); else if (s[S.week]) ((week[s[S.week]] ||= {})[s[S.day]] ||= []).push(s); });
+    db.day.forEach(d => { const m = /^(?:אימון )?(\d)$/.exec(String(d[D.training] || '').trim()), w = week[weekOf(d[0])]; if (m && w && w[m[1]] && !day[d[0]]) { day[d[0]] = w[m[1]]; delete w[m[1]]; if (!Object.keys(w).length) delete week[weekOf(d[0])]; } });
+    return { day, week };
+  }
   function sides(db, ex) { // ימין מול שמאל, בסטים האחרונים שנרשמו בנפרד
     const a = db.sets.filter(s => s[S.ex] === ex && real(s) && s[S.kgL] > 0 && s[S.repsL] > 0).slice(-12); if (!a.length) return null;
     const f = (k, r) => a.reduce((x, s) => x + e1(+s[k], +s[r]), 0) / a.length, R = f(S.kg, S.reps), L = f(S.kgL, S.repsL); return { n: a.length, R, L, pc: (Math.min(R, L) / Math.max(R, L) - 1) * 100, weak: Math.abs(R / L - 1) < .015 ? '' : R < L ? 'ימין' : 'שמאל' };
@@ -218,6 +223,6 @@ const Core = (() => {
     };
     return me;
   }
-  return { S, D, M, iso, at, addDays, weekOf, hhmm, pad, r1, e1, parseScheme, exInfo, names, setWeek, history, best, stepOf, suggest, real, beat, won, ahead, target, star, heat, filled, streak, sides, rests, mesoNow, weekNo, nextDay, weeks, progress, muscles, muscleWeeks, volume, minutes, shorten, warmup, pace, swaps, weights, corr, check, Store };
+  return { S, D, M, iso, at, addDays, weekOf, hhmm, pad, r1, e1, parseScheme, exInfo, names, setWeek, history, best, stepOf, suggest, real, beat, won, ahead, target, star, heat, filled, streak, diary, sides, rests, mesoNow, weekNo, nextDay, weeks, progress, muscles, muscleWeeks, volume, minutes, shorten, warmup, pace, swaps, weights, corr, check, Store };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

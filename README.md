@@ -2,7 +2,7 @@
 
 אפליקציית מעקב אימונים אישית לאייפון, בעברית. אתר סטטי בלי תלויות, שמדבר עם Google Sheet פרטי.
 
-- `index.html`, `app.js`, `core.js`, `app.css`, `body.js`: האפליקציה. `core.js` הוא החישובים והסנכרון, `app.js` הוא המסכים.
+- `index.html`, `app.js`, `core.js`, `app.css`, `body.js`, `aura.js`: האפליקציה. `core.js` הוא החישובים והסנכרון, `app.js` הוא המסכים.
 - `sw.js`, `manifest.webmanifest`: התקנה למסך הבית ופתיחה בלי אינטרנט.
 - `Code.gs`: הסקריפט שיושב בתוך הגיליון ושומר את הנתונים.
 
