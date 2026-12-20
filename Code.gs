@@ -36,8 +36,10 @@ function doPost(e) {
   const given = p.code;
   try { Object.assign(p, JSON.parse(e.postData.contents)); } catch (err) { /* אין גוף JSON */ }
   if (given) p.code = given;
-  const code = PropertiesService.getScriptProperties().getProperty('code');
+  const props = PropertiesService.getScriptProperties(), code = props.getProperty('code'), coach = props.getProperty('coach');
+  if (coach && coach !== code && p.code === coach) return coach_(p); // המאמן: קריאה בלבד
   if (!code || p.code !== code) return text_('הקוד לא נכון. לא נרשם כלום.');
+  if (p.do === 'coach') return json_({ ok: true, key: coachKey_(p.act), dep: URL_.split('/')[5] });
   const app = p.do === 'get' || p.do === 'ops';
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return app ? json_({ ok: false, error: 'הגיליון עסוק' }) : text_('הגיליון עסוק. לחץ שוב.');
@@ -50,6 +52,19 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function coach_(p) { // הקישור של המאמן יכול רק לקרוא. כל בקשה אחרת נדחית
+  if (p.do !== 'get') return json_({ ok: false, error: 'הקישור הזה לצפייה בלבד' });
+  try { const d = all_(); delete d.start; if (d.cfg) delete d.cfg.today; return json_({ ok: true, data: d }); } catch (err) { return json_({ ok: false, error: err.message }); }
+}
+
+function coachKey_(act) { // act: בלי כלום = הקוד הקיים, new = קוד חדש והישן מפסיק לעבוד, off = ביטול
+  const props = PropertiesService.getScriptProperties(), old = props.getProperty('coach') || '';
+  if (act === 'off') { props.deleteProperty('coach'); return ''; }
+  if (act !== 'new') return old;
+  const key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  props.setProperty('coach', key); return key;
 }
 
 function handle_(p, now) {

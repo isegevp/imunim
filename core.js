@@ -193,6 +193,44 @@ const Core = (() => {
       sleep: avg(D.hours), quality: avg(D.quality), energy: avg(D.energy), stress: avg(D.stress), steps: avg(D.steps), food: dd.filter(d => d[D.food] === 'כן').length, foodN: dd.filter(d => d[D.food]).length, notes: (db.wnotes || []).filter(n => n[0] >= w && n[0] <= end && n[3]), marks: st.filter(s => s[S.note] && s[S.date]), nights: dd.filter(d => d[D.hours] > 0).length };
   }
 
+  /* סיכום שבועי */
+  const did = s => +s[S.reps] > 0 || !!s[S.note]; // שורה עם משקל בלבד, בלי חזרות, היא לא סט שנעשה
+  function beats(db) { // לכל שבוע: כמה סטים עקפו את הסט המקביל באימון הקודם של אותו תרגיל
+    const B = {}; new Set(db.sets.map(s => s[S.ex])).forEach(ex => { const H = history(db, [ex]).filter(h => best(h)); H.forEach((h, i) => { const p = H[i + 1]; if (!p) return; h.sets.forEach(s => { const r = won(s, p.sets.find(x => x[S.n] === s[S.n])); if (r === null) return; const w = setWeek(s), b = B[w] ||= { w: 0, n: 0 }; b.n++; if (r) b.w++; }); }); }); return B;
+  }
+  function weekly(db, w, B = beats(db)) {
+    const end = addDays(w, 6), st = db.sets.filter(s => setWeek(s) === w && did(s)), dd = db.day.filter(d => d[0] >= w && d[0] <= end), col = k => dd.map(d => d[D[k]]).filter(x => x !== '' && x !== null && +x > 0).map(Number), food = dd.map(d => d[D.food]).filter(Boolean), b = B[w];
+    return { w, end, days: new Set(st.map(s => s[S.date] || s[S.day])).size || null, sets: st.length || null, ton: Math.round(st.reduce((a, s) => a + (+s[S.kg] || 0) * (+s[S.reps] || 0), 0)) || null, beat: b && b.n ? b.w / b.n * 100 : null, beatW: b?.w, beatN: b?.n,
+      rest: mean(st.filter(s => s[S.n] > 1 && s[S.rest] > 0).map(s => +s[S.rest])), weight: mean(col('weight')), hours: mean(col('hours')), quality: mean(col('quality')), energy: mean(col('energy')), stress: mean(col('stress')), steps: mean(col('steps')),
+      food: food.length ? food.reduce((a, x) => a + (x === 'כן' ? 1 : x === 'בערך' ? .5 : 0), 0) / food.length * 100 : null, foodN: food.length, nights: col('hours').length, weighs: col('weight').length, fail: st.filter(s => s[S.q] === 'כושל').length };
+  }
+  const WEEK_KEYS = ['days', 'sets', 'ton', 'beat', 'rest', 'weight', 'hours', 'quality', 'energy', 'stress', 'steps', 'food'];
+  function report(db, w, today) { // השבוע מול הקודם, מול הממוצע של ארבעת השבועות הפעילים שלפניו, ושמונה שבועות אחורה
+    const B = beats(db), cur = weekly(db, w, B), prev = weekly(db, addDays(w, -7), B), past = []; for (let i = 1; i <= 16 && past.length < 4; i++) { const x = weekly(db, addDays(w, -7 * i), B); if (x.sets) past.push(x); }
+    const base = {}; WEEK_KEYS.forEach(k => base[k] = mean(past.map(x => x[k]).filter(x => x !== null && x !== undefined))); const series = Array.from({ length: 8 }, (_, i) => weekly(db, addDays(w, -7 * (7 - i)), B));
+    const moves = []; [...new Set(db.sets.filter(s => setWeek(s) === w).map(s => s[S.ex]))].forEach(ex => { const H = history(db, [ex]).filter(h => best(h)), i = H.findIndex(h => h.sets.some(s => setWeek(s) === w)); if (i < 0) return; const p = H.slice(i + 1).find(h => !h.sets.some(s => setWeek(s) === w)); if (!p) return; const a = best(p), b = best(H[i]), d = (e1(+b[S.kg], +b[S.reps]) / e1(+a[S.kg], +a[S.reps]) - 1) * 100; moves.push({ ex, a, b, d, odd: Math.abs(d) > 30, week: p.sets[0][S.week] || weekOf(p.date) }); });
+    moves.sort((x, y) => y.d - x.d); const end = addDays(w, 6), inW = d => d >= w && d <= end;
+    const r = { w, end, open: !!today && today >= w && today <= end, cur, prev, base, past: past.length, series, up: moves.filter(m => m.d >= 2 && !m.odd), same: moves.filter(m => Math.abs(m.d) < 2), down: moves.filter(m => m.d <= -2 && !m.odd).reverse(), odd: moves.filter(m => m.odd), vol: cur.sets ? volume(db, w).map(([m, [a, b]]) => [m, a, b]) : [],
+      msg: ((db.wnotes || []).find(n => n[0] === w && n[1] !== '' && +n[1] === 0) || [])[3] || '', notes: (db.wnotes || []).filter(n => inW(n[0]) && n[3] && +n[1] !== 0), dnotes: db.day.filter(d => inW(d[0]) && d[D.notes]), marks: db.sets.filter(s => setWeek(s) === w && s[S.note]), meas: (db.meas || []).filter(m => inW(m[0])) };
+    r.story = story(db, r); return r;
+  }
+  function story(db, r) { // משפטים קצרים מתוך המספרים. רק מה שנמדד, בלי לנחש סיבות
+    const { cur: c, prev: p, base: b } = r, L = [], g = +(db.goals.find(x => x[0] === 'אימונים') || [])[1] || 4, hm = h => { const m = Math.round(h * 60); return Math.floor(m / 60) + ':' + pad(m % 60); }, name = ex => (db.plan.find(x => x[3] === ex) || [])[4] || exInfo(db, ex)[0], set = s => r1(+s[S.kg]) + ' × ' + s[S.reps], iso = x => '\u2066' + x + '\u2069', wo = n => n === 1 ? 'אימון אחד' : n + ' אימונים';
+    if (r.open) L.push(['mid', 'השבוע עוד לא נגמר, אז זה מצב ביניים.']);
+    if (!c.sets) L.push(['mid', r.open ? 'עוד לא נרשמו אימונים השבוע.' : 'לא נרשמו אימונים בשבוע הזה.']);
+    else {
+      const d = c.days - (p.days || 0); L.push([c.days >= g ? 'up' : 'mid', (c.days === g ? 'כל ' + g + ' האימונים נעשו' : c.days > g ? wo(c.days) + ', מעל היעד של ' + g : wo(c.days) + ' מתוך ' + g) + (p.sets ? (d === 0 ? ', כמו בשבוע הקודם.' : ', ' + (Math.abs(d) === 1 ? 'אחד' : Math.abs(d)) + (d > 0 ? ' יותר' : ' פחות') + ' מהשבוע הקודם.') : '. בשבוע הקודם לא נרשמו אימונים.')]);
+      if (b.sets && !r.open) { const v = Math.round((c.sets / b.sets - 1) * 100); L.push([Math.abs(v) < 8 ? 'mid' : v > 0 ? 'up' : 'down', (c.sets === 1 ? 'סט אחד' : c.sets + ' סטים') + (Math.abs(v) < 8 ? ', בערך כמו הממוצע של השבועות הקודמים.' : ', ' + Math.abs(v) + '% ' + (v > 0 ? 'מעל' : 'מתחת ל') + (v > 0 ? ' ה' : '') + 'ממוצע של השבועות הקודמים.')]); }
+      const { up, down: dn } = r; if (up.length) L.push(['up', (up.length === 1 ? 'תרגיל אחד עלה' : up.length + ' תרגילים עלו') + '. הכי הרבה: ' + name(up[0].ex) + ', מ-' + iso(set(up[0].a)) + ' ל-' + iso(set(up[0].b)) + '.']);
+      if (dn.length) L.push(['down', (dn.length === 1 ? 'תרגיל אחד ירד' : dn.length + ' תרגילים ירדו') + '. הכי הרבה: ' + name(dn[0].ex) + ', מ-' + iso(set(dn[0].a)) + ' ל-' + iso(set(dn[0].b)) + '.']);
+      const low = r.open ? [] : r.vol.filter(x => x[2] - x[1] >= 2).sort((x, y) => (y[2] - y[1]) - (x[2] - x[1])).slice(0, 3); if (low.length) L.push(['down', 'מתחת לתוכנית: ' + low.map(x => x[0] + ' ' + r1(x[1]) + ' מתוך ' + r1(x[2])).join(', ') + '.']);
+    }
+    if (c.weight) { const q = p.weight || b.weight, d = q ? r1(c.weight - q) : 0; L.push(['mid', 'משקל ממוצע ' + r1(c.weight) + ' ק״ג' + (q ? (Math.abs(d) < .1 ? ', בלי שינוי' : ', ' + Math.abs(d) + ' ק״ג' + (d > 0 ? ' יותר' : ' פחות')) + (p.weight ? ' מהשבוע הקודם.' : ' מהממוצע של השבועות הקודמים.') : '.')]); }
+    if (c.hours) { const q = p.hours || b.hours, m = q ? Math.round((c.hours - q) * 60) : 0; L.push([q && m <= -30 ? 'down' : q && m >= 30 ? 'up' : 'mid', 'שינה ממוצעת ' + hm(c.hours) + (q ? (Math.abs(m) < 10 ? ', דומה לשבועות הקודמים.' : ', ' + Math.abs(m) + ' דקות ' + (m > 0 ? 'יותר' : 'פחות') + (p.hours ? ' מהשבוע הקודם.' : ' מהשבועות הקודמים.')) : '.')]); }
+    const pain = r.marks.filter(s => /כאב|כואב/.test(s[S.note])); if (pain.length) L.push(['down', 'נרשם כאב ב: ' + [...new Set(pain.map(s => name(s[S.ex])))].join(', ') + '.']);
+    return L;
+  }
+
   /* מקור הנתונים: עותק במכשיר, ותור של שינויים שמחכים לגיליון */
   function Store(box, seed, url, send) {
     const load = (k, d) => { try { return JSON.parse(box.getItem(k)) ?? d; } catch { return d; } };
@@ -223,6 +261,6 @@ const Core = (() => {
     };
     return me;
   }
-  return { S, D, M, iso, at, addDays, weekOf, hhmm, pad, r1, e1, parseScheme, exInfo, names, setWeek, history, best, stepOf, suggest, real, beat, won, ahead, target, star, heat, filled, streak, diary, sides, rests, mesoNow, weekNo, nextDay, weeks, progress, muscles, muscleWeeks, volume, minutes, shorten, warmup, pace, swaps, weights, corr, check, Store };
+  return { S, D, M, iso, at, addDays, weekOf, hhmm, pad, r1, e1, parseScheme, exInfo, names, setWeek, history, best, stepOf, suggest, real, beat, won, ahead, target, star, heat, filled, streak, diary, did, beats, weekly, report, WEEK_KEYS, sides, rests, mesoNow, weekNo, nextDay, weeks, progress, muscles, muscleWeeks, volume, minutes, shorten, warmup, pace, swaps, weights, corr, check, Store };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
