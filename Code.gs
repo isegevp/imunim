@@ -304,7 +304,7 @@ function turnOnReminders() { // מריצים פעם אחת. גוגל מבקשת 
   pushKey_();
   UrlFetchApp.getRequest('https://web.push.apple.com/');
   const msg = 'התזכורות מוכנות. עכשיו מפעילים אותן באפליקציה: הגדרות, תזכורות.';
-  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { console.log(msg); }
+  SpreadsheetApp.getActiveSpreadsheet().toast(msg, 'תזכורות', 15); console.log(msg);
 }
 
 function remind() { remind_(new Date()); }
