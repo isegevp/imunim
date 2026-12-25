@@ -14,6 +14,7 @@ function onOpen() {
     .addItem('הקישור לאפליקציה ולכפתור', 'showLink')
     .addItem('ביטול הלחיצה האחרונה', 'undoFromMenu')
     .addItem('החלפת הקוד הסודי', 'newCode')
+    .addItem('הפעלת תזכורות', 'turnOnReminders')
     .addToUi();
 }
 
@@ -40,6 +41,7 @@ function doPost(e) {
   if (coach && coach !== code && p.code === coach) return coach_(p); // המאמן: קריאה בלבד
   if (!code || p.code !== code) return text_('הקוד לא נכון. לא נרשם כלום.');
   if (p.do === 'coach') return json_({ ok: true, key: coachKey_(p.act), dep: URL_.split('/')[5] });
+  if (p.do === 'push') return push_(p);
   const app = p.do === 'get' || p.do === 'ops';
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return app ? json_({ ok: false, error: 'הגיליון עסוק' }) : text_('הגיליון עסוק. לחץ שוב.');
@@ -292,3 +294,121 @@ function ops_(ops) {
   });
   return ops.map(o => o.k);
 }
+
+/* ---------- תזכורות: נשלחות רק כשמשהו חסר ---------- */
+const REMIND = { am: '08:30', gym: '18:00', pm: '21:30' };
+const WINDOW = 75; // דקות. תזכורת שפספסה את השעה שלה לא נשלחת באיחור
+
+function turnOnReminders() { // מריצים פעם אחת. גוגל מבקשת כאן אישור לבדוק כל רבע שעה ולשלוח התראות
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'remind')) ScriptApp.newTrigger('remind').timeBased().everyMinutes(15).create();
+  pushKey_();
+  UrlFetchApp.getRequest('https://web.push.apple.com/');
+  const msg = 'התזכורות מוכנות. עכשיו מפעילים אותן באפליקציה: הגדרות, תזכורות.';
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { console.log(msg); }
+}
+
+function remind() { remind_(new Date()); }
+function remind_(now) {
+  const props = PropertiesService.getScriptProperties(); if (!props.getProperty('push')) return '';
+  const times = Object.assign({}, REMIND, JSON.parse(props.getProperty('cfg') || '{}').remind), m = Number(fmt_(now, 'H')) * 60 + Number(fmt_(now, 'm')), T = fmt_(now, 'yyyy-MM-dd');
+  const sent = JSON.parse(props.getProperty('sent') || '{}'), was = sent.d === T ? sent.k : [];
+  const due = ['am', 'gym', 'pm'].filter(k => { const t = /^(\d\d):(\d\d)$/.exec(times[k] || ''), a = t ? +t[1] * 60 + +t[2] : -1; return t && m >= a && m < a + WINDOW && was.indexOf(k) < 0; });
+  if (!due.length) return '';
+  props.setProperty('sent', JSON.stringify({ d: T, k: was.concat(due) }));
+  const n = due.map(k => missing_(k, T)).filter(Boolean).pop();
+  return n ? sendPush_(n) : '';
+}
+
+function missing_(k, T) { // מה חסר עכשיו. מחזיר null כשהכול רשום
+  if (k === 'gym') return gym_(T);
+  const r = rows_(DAILY, 17).filter(x => iso_(x[0]) === T).pop() || [], no = c => !(r[c - 1] || 0);
+  if (k === 'am') {
+    if (start_() && no(5)) return { title: 'קמת?', body: 'לחיצה אחת והשינה נרשמת.', to: 'ask', n: 1 };
+    const a = [no(5) && 'שינה', no(2) && 'משקל'].filter(Boolean);
+    return a.length ? { title: a.length > 1 ? 'שתי שאלות לבוקר' : a[0] === 'שינה' ? 'כמה ישנת?' : 'כמה שקלת הבוקר?', body: a.length > 1 ? 'שינה ומשקל, לחיצה לכל אחד.' : 'לחיצה אחת וזה רשום.', to: 'ask', n: a.length } : null;
+  }
+  const a = [no(11) && 'אוכל', no(7) && 'אנרגיה', no(8) && 'סטרס'].filter(Boolean);
+  return a.length ? { title: 'לסגור את היום', body: 'חסר: ' + a.join(', ') + '. לחיצה לכל אחד.', to: 'ask', n: a.length } : null;
+}
+
+function gym_(T) {
+  const P = rows_(PLAN, 2).filter(r => r[0]), days = P.map(r => Number(r[0])).filter((d, i, a) => a.indexOf(d) === i); if (!days.length) return null;
+  const S = rows_(SETS, 6).map(r => [iso_(r[1]) || iso_(r[0]), Number(r[4]), !!iso_(r[1])]).filter(r => r[0]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0), last = S[S.length - 1];
+  const gap = last ? Math.round(serial_(T) - serial_(last[0])) : 0; if (last && gap === 0) return null;
+  const week = S.filter(r => r[2] && serial_(T) - serial_(r[0]) < 7).map(r => r[0]).filter((d, i, a) => a.indexOf(d) === i).length;
+  if (gap >= 2) return gap <= 3 || gap === 5 || gap % 7 === 0 ? { title: 'התאמנת?', body: gap > 13 ? 'מזמן לא נרשם אימון. אפשר לרשום הכול בבת אחת.' : 'לא נרשם אימון ' + (gap === 2 ? 'מאז שלשום' : 'כבר ' + gap + ' ימים') + '. אפשר לרשום הכול בבת אחת, גם מאתמול.', to: 'bulk', n: 1 } : null;
+  if (week >= days.length) return null;
+  const next = days[(days.indexOf(last ? last[1] : 0) + 1) % days.length], row = P.filter(r => Number(r[0]) === next), name = row[0][1];
+  return { title: 'האימון הבא: ' + name, body: row.length + ' תרגילים, והמשקלים כבר מוכנים.', to: 'go', n: 1 };
+}
+
+function push_(p) {
+  const props = PropertiesService.getScriptProperties();
+  try {
+    if (p.act === 'key') return json_({ ok: true, key: pushKey_() });
+    if (p.act === 'off') { props.deleteProperty('push'); return json_({ ok: true }); }
+    if (p.act === 'on') {
+      const s = p.sub || {}, page = String(p.page || '');
+      if (!/^https:\/\/([\w-]+\.)*(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com)\/[\w\-./:=%]{1,900}$/.test(s.endpoint) || unb64_(s.p256dh).length !== 65 || unb64_(s.auth).length !== 16 || !/^https:\/\/[\w.-]+\/[\w./-]*$/.test(page)) throw new Error('כתובת ההתראות לא תקינה');
+      if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'remind')) throw new Error('צריך להפעיל פעם אחת בגיליון: תפריט אייפון, הפעלת תזכורות');
+      props.setProperty('push', JSON.stringify({ e: s.endpoint, p: s.p256dh, a: s.auth, u: page }));
+    } else if (p.act !== 'test') throw new Error('פעולה לא מוכרת');
+    const r = sendPush_({ title: 'התזכורות עובדות', body: 'ככה זה ייראה, ורק כשמשהו חסר.', to: 'ask', n: 0 });
+    return json_(r === 'ok' ? { ok: true } : { ok: false, error: r || 'אין טלפון מחובר' });
+  } catch (err) { return json_({ ok: false, error: err.message }); }
+}
+
+function sendPush_(n) { // מוצפן כך שרק הטלפון יכול לקרוא (RFC 8291), וחתום במפתח של הגיליון (RFC 8292)
+  const props = PropertiesService.getScriptProperties(), s = JSON.parse(props.getProperty('push') || 'null'); if (!s) return '';
+  const text = JSON.stringify({ web_push: 8030, notification: { title: n.title, body: n.body, lang: 'he', dir: 'rtl', navigate: s.u + '#' + n.to, tag: 'imun', silent: false }, app_badge: String(n.n) });
+  const d = BigInt('0x' + props.getProperty('vapid')), enc = x => b64_(Utilities.newBlob(x).getBytes());
+  const head = enc(JSON.stringify({ typ: 'JWT', alg: 'ES256' })) + '.' + enc(JSON.stringify({ aud: s.e.split('/').slice(0, 3).join('/'), exp: Math.floor(Date.now() / 1000) + 6 * 3600, sub: s.u }));
+  const jwt = head + '.' + b64_(sign_(hex_(sha_(Utilities.newBlob(head).getBytes())), d, BigInt('0x' + hex_(rand_()) + hex_(rand_()))));
+  const r = UrlFetchApp.fetch(s.e, { method: 'post', contentType: 'application/octet-stream', payload: seal_(Utilities.newBlob(text).getBytes(), unb64_(s.p), unb64_(s.a)).map(x => x > 127 ? x - 256 : x), headers: { Authorization: 'vapid t=' + jwt + ', k=' + b64_(pub_(d)), 'Content-Encoding': 'aes128gcm', TTL: '10800', Urgency: 'high', Topic: 'imun' }, muteHttpExceptions: true });
+  const c = r.getResponseCode(); if (c === 404 || c === 410) { props.deleteProperty('push'); return 'הטלפון ביטל את ההרשאה. צריך להפעיל שוב.'; }
+  return c >= 200 && c < 300 ? 'ok' : 'שירות ההתראות החזיר ' + c + ' ' + r.getContentText().slice(0, 80);
+}
+
+function pushKey_() { // המפתח הפרטי נוצר כאן ולא יוצא מכאן. החוצה הולך רק הציבורי
+  const props = PropertiesService.getScriptProperties(); let h = props.getProperty('vapid');
+  if (!h) { h = (BigInt('0x' + hex_(rand_())) % (EC.N - EC.ONE) + EC.ONE).toString(16).padStart(64, '0'); props.setProperty('vapid', h); }
+  return b64_(pub_(BigInt('0x' + h)));
+}
+
+/* קריפטוגרפיה בלי ספריות: עקומה P-256, ו-AES-128-GCM */
+const u8_ = a => a.map(x => x & 255), s8_ = a => a.map(x => x > 127 ? x - 256 : x), hex_ = a => u8_(a).map(x => x.toString(16).padStart(2, '0')).join(''), un_ = h => h.match(/../g).map(x => parseInt(x, 16));
+const b64_ = a => Utilities.base64EncodeWebSafe(s8_(u8_(a))).replace(/=+$/, ''), unb64_ = t => { t = String(t || ''); if (!/^[\w-]{1,200}$/.test(t)) return []; return u8_(Utilities.base64DecodeWebSafe(t + '==='.slice((t.length + 3) % 4))); };
+const sha_ = a => u8_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s8_(u8_(a)))), hmac_ = (key, v) => u8_(Utilities.computeHmacSha256Signature(s8_(v), s8_(key)));
+const rand_ = () => sha_(Utilities.newBlob([1, 2, 3, 4].map(() => Utilities.getUuid()).join('')).getBytes()); // ארבעה מזהים אקראיים, 488 סיביות
+const EC = (() => { const n = h => BigInt('0x' + h); return { P: n('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff'), N: n('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'), B: n('5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b'), G: [n('6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'), n('4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5'), BigInt(1)], O: BigInt(0), ONE: BigInt(1), TWO: BigInt(2), THREE: BigInt(3), FOUR: BigInt(4), EIGHT: BigInt(8) }; })();
+function mod_(a, m) { const r = a % m; return r < EC.O ? r + m : r; }
+function inv_(a, m) { let x = mod_(a, m), y = m, u = EC.ONE, v = EC.O; while (x > EC.ONE) { const q = y / x; [y, x] = [x, y % x]; [v, u] = [u, v - q * u]; } return mod_(u, m); }
+function dbl_(p) { const P = EC.P, X = p[0], Y = p[1], Z = p[2]; if (Z === EC.O) return p; const z = Z * Z % P, y = Y * Y % P, s = EC.FOUR * X * y % P, m = EC.THREE * (X - z) * (X + z) % P, x = mod_(m * m - EC.TWO * s, P); return [x, mod_(m * (s - x) - EC.EIGHT * y * y, P), mod_(EC.TWO * Y * Z, P)]; }
+function add_(a, b) {
+  const P = EC.P; if (a[2] === EC.O) return b; if (b[2] === EC.O) return a;
+  const z1 = a[2] * a[2] % P, z2 = b[2] * b[2] % P, u1 = a[0] * z2 % P, u2 = b[0] * z1 % P, s1 = a[1] * z2 % P * b[2] % P, s2 = b[1] * z1 % P * a[2] % P; if (u1 === u2) return s1 === s2 ? dbl_(a) : [EC.O, EC.ONE, EC.O];
+  const h = mod_(u2 - u1, P), r = mod_(s2 - s1, P), h2 = h * h % P, h3 = h2 * h % P, v = u1 * h2 % P, x = mod_(r * r - h3 - EC.TWO * v, P); return [x, mod_(r * (v - x) - s1 * h3, P), h * a[2] % P * b[2] % P];
+}
+function mul_(k, p) { let r = [EC.O, EC.ONE, EC.O]; k.toString(2).split('').forEach(c => { r = dbl_(r); if (c === '1') r = add_(r, p); }); const z = inv_(r[2], EC.P), z2 = z * z % EC.P; return [r[0] * z2 % EC.P, r[1] * z2 % EC.P * z % EC.P]; }
+const h32_ = n => n.toString(16).padStart(64, '0');
+function pub_(d) { const q = mul_(d, EC.G); return un_('04' + h32_(q[0]) + h32_(q[1])); }
+function sign_(hash, d, rnd) { const k = rnd % (EC.N - EC.ONE) + EC.ONE, r = mul_(k, EC.G)[0] % EC.N, s = inv_(k, EC.N) * (BigInt('0x' + hash) + r * d) % EC.N; return un_(h32_(r) + h32_(s)); }
+function shared_(d, pub) { const h = hex_(pub), x = BigInt('0x' + h.slice(2, 66)), y = BigInt('0x' + h.slice(66)); if (h.slice(0, 2) !== '04' || x >= EC.P || y >= EC.P || mod_(y * y - x * x * x + EC.THREE * x - EC.B, EC.P) !== EC.O) throw new Error('מפתח לא תקין'); return un_(h32_(mul_(d, [x, y, EC.ONE])[0])); }
+function seal_(text, ua, auth, eph, salt) {
+  const str = t => t.split('').map(c => c.charCodeAt(0)), d = eph || BigInt('0x' + hex_(rand_())) % (EC.N - EC.ONE) + EC.ONE, me = pub_(d); salt = salt || rand_().slice(0, 16);
+  const ikm = hmac_(hmac_(auth, shared_(d, ua)), str('WebPush: info\0').concat(ua, me, [1])), prk = hmac_(salt, ikm), key = hmac_(prk, str('Content-Encoding: aes128gcm\0').concat([1])).slice(0, 16), iv = hmac_(prk, str('Content-Encoding: nonce\0').concat([1])).slice(0, 12);
+  return salt.concat([0, 0, 16, 0, 65], me, gcm_(key, iv, u8_(text).concat([2])));
+}
+const SBOX = (() => { const s = []; let p = 1, q = 1; do { p = p ^ (p << 1 & 255) ^ (p & 128 ? 27 : 0); q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 255; if (q & 128) q ^= 9; const x = q ^ (q << 1 | q >> 7) ^ (q << 2 | q >> 6) ^ (q << 3 | q >> 5) ^ (q << 4 | q >> 4); s[p] = (x ^ 99) & 255; } while (p !== 1); s[0] = 99; return s; })();
+function aes_(key) {
+  const w = key.slice(); for (let i = 16, c = 1; i < 176; i += 4) { let t = w.slice(i - 4, i); if (i % 16 === 0) { t = [SBOX[t[1]] ^ c, SBOX[t[2]], SBOX[t[3]], SBOX[t[0]]]; c = c << 1 ^ (c & 128 ? 283 : 0); } t.forEach((x, j) => w[i + j] = w[i + j - 16] ^ x); }
+  const x2 = a => (a << 1 ^ (a & 128 ? 283 : 0)) & 255;
+  return b => { let s = b.map((x, i) => x ^ w[i]); for (let r = 1; r < 11; r++) { const t = s.map((_, i) => SBOX[s[(i + 4 * (i % 4)) % 16]]); s = r === 10 ? t : t.map((x, i) => { const c = i - i % 4, a = t[c + (i + 1) % 4]; return x2(x) ^ x2(a) ^ a ^ t[c + (i + 2) % 4] ^ t[c + (i + 3) % 4]; }); s = s.map((x, i) => x ^ w[r * 16 + i]); } return s; };
+}
+function gcm_(key, iv, data) {
+  const E = aes_(key), big = a => BigInt('0x' + hex_(a)), H = big(E(Array(16).fill(0))), R = BigInt('0xe1000000000000000000000000000000'), gm = x => { let z = EC.O, v = H; h128_(x).split('').forEach(c => { if (c === '1') z ^= v; v = v & EC.ONE ? v >> EC.ONE ^ R : v >> EC.ONE; }); return z; }, ctr = n => iv.concat([n >> 24 & 255, n >> 16 & 255, n >> 8 & 255, n & 255]);
+  const out = []; for (let i = 0; i < data.length; i += 16) { const k = E(ctr(2 + i / 16)); data.slice(i, i + 16).forEach((x, j) => out.push(x ^ k[j])); }
+  let y = EC.O; for (let i = 0; i < out.length; i += 16) { const b = out.slice(i, i + 16); while (b.length < 16) b.push(0); y = gm(y ^ big(b)); }
+  y = gm(y ^ BigInt(out.length * 8)); const t = big(E(ctr(1))) ^ y; return out.concat(un_(t.toString(16).padStart(32, '0')));
+}
+function h128_(x) { return x.toString(2).padStart(128, '0'); }

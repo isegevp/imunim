@@ -73,6 +73,7 @@ const Core = (() => {
     if (lp < lr[0]) { let kg = r2(Math.floor(e1(lk, lp) / (1 + g.rg[0] / 30) / st + 1e-9) * st); if (kg >= lk) kg = r2(lk - st); if (kg > 0) { g.kg = kg; g.reps = g.rg[0]; g.why = 'בסט הקודם יצאו ' + lp + ' חזרות, מתחת לטווח. ירידה ל-' + kg + ' מחזירה אותך אליו.'; g.adapt = -1; return g; } }
     if (lp > lr[1]) { g.kg = r2(lk + st); g.reps = fit(g.kg); g.why = 'בסט הקודם יצאו ' + lp + ' חזרות, מעל הטווח. עולים ל-' + g.kg + '.'; g.adapt = 1; return g; }
     const f = suggest(db, p, i - 1, today, gym);
+    if (real(g.prev) && real(f.prev) && +g.prev[S.kg] === +f.prev[S.kg] && String(lr) === String(g.rg) && !g.other) { g.kg = lk; g.reps = fit(lk); return g; } // סטים ישרים: נשארים על המשקל של היום, בלי לגעת בו שוב
     if (!g.kg) g.kg = lk; else if (f.kg && Math.abs(lk - f.kg) > .01) { g.kg = Math.max(0, r2(g.kg + lk - f.kg)); g.reps = fit(g.kg); g.why = 'ממשיכים מהמשקל שבחרת היום.'; }
     return g;
   }
