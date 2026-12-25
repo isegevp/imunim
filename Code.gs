@@ -99,6 +99,7 @@ function sleep_(now) {
 
 function wake_(now) {
   const start = start_();
+  if (start && now - start < 20 * 60000) { PropertiesService.getScriptProperties().deleteProperty('start'); return 'עברו פחות מ-20 דקות, אז לא נרשמה שינה.'; }
   const row = row_(fmt_(now, 'yyyy-MM-dd'));
   remember_(row, start);
   const ok = start && now - start <= MAX_SLEEP * 60000;
@@ -128,7 +129,7 @@ function log_(p, now) {
     if (!(n >= range[0] && n <= range[1])) throw new Error('ערך לא הגיוני: ' + p[k]);
     return n;
   });
-  const row = row_(fmt_(now, 'yyyy-MM-dd'));
+  const row = row_(fmt_(p.when === 'yesterday' ? new Date(now - 864e5) : now, 'yyyy-MM-dd')); // צעדים נשלחים בבוקר, על אתמול
   remember_(row, start_());
   keys.forEach((k, i) => cell_(row, COL[k]).setValue(values[i]));
   return 'נרשם.';
