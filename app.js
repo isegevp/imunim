@@ -335,7 +335,13 @@ function checkText() { const r = C.report(st.db, ui.cw, today()), t = $('#msg') 
   const N = [...r.notes.map(n => `\u2066${n[2]}\u2069 (${sh(n[0])}): ${n[3]}`), ...r.marks.map(s => `${he(s[S.ex])}, סט ${s[S.n]}: ${s[S.note]}`)]; if (N.length) L.push('', 'הערות:', ...N); if (t) L.push('', t); return L.join('\n'); }
 
 /* ---------- חלונות ---------- */
-let opener; const sheet = h => { $('.toast')?.remove(); opener = document.activeElement; over.innerHTML = `<div class="veil" data-a="close"><div class="sheet" role="dialog" aria-modal="true" tabindex="-1">${h}</div></div>`; over.querySelector('.sheet').focus(); document.body.style.overflow = 'hidden'; };
+let opener; const sheet = h => { $('.toast')?.remove(); opener = document.activeElement; over.innerHTML = `<div class="veil" data-a="close"><div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><div class="grab"></div>${h}</div></div>`; over.querySelector('.sheet').focus(); document.body.style.overflow = 'hidden'; };
+// גרירת הידית: החלון צמוד לאצבע, ובשחרור נסגר לפי מרחק או מהירות, או חוזר למקום
+let gb; addEventListener('pointerdown', e => { const g = e.target.closest?.('.grab'); if (!g || e.button) return; const s = g.parentNode, y = new DOMMatrix(getComputedStyle(s).transform).m42; try { g.setPointerCapture(e.pointerId); } catch { } s.style.animation = s.style.transition = 'none'; s.style.transform = `translateY(${y}px)`; gb = { s, v: s.parentNode, id: e.pointerId, y0: e.clientY - y, h: s.offsetHeight, p: [[e.timeStamp, e.clientY]] }; });
+addEventListener('pointermove', e => { if (!gb || e.pointerId !== gb.id) return; const d = e.clientY - gb.y0; gb.d = d < 0 ? d * .15 : d; gb.s.style.transform = `translateY(${gb.d}px)`; gb.v.style.opacity = 1 - Math.max(0, gb.d) / gb.h * .6; gb.p.push([e.timeStamp, e.clientY]); if (gb.p.length > 5) gb.p.shift(); });
+const ungrab = e => { if (!gb || e.pointerId !== gb.id) return; const { s, v, h, p, d = 0 } = gb, a = p[0], z = p[p.length - 1], sp = z[0] > a[0] && e.timeStamp - z[0] < 80 ? (z[1] - a[1]) / (z[0] - a[0]) : 0, out = e.type === 'pointerup' && d > 0 && (d > h * .35 || d > 24 && sp > .5), ms = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : out ? 200 : 280; gb = null;
+  s.style.transition = `transform ${ms}ms cubic-bezier(.32,.72,0,1)`; v.style.transition = `opacity ${ms}ms`; s.style.transform = `translateY(${out ? h + 40 : 0}px)`; v.style.opacity = out ? 0 : 1; if (out) setTimeout(() => { if (!s.isConnected) return; const x = $('#f-steps'); if (x) saveSteps(x); close(); draw(); }, ms); };
+addEventListener('pointerup', ungrab); addEventListener('pointercancel', ungrab);
 const close = () => { over.innerHTML = ''; document.body.style.overflow = ''; opener?.focus?.(); };
 const SH = {};
 const ld = () => over.innerHTML && ui.ld || today();
@@ -522,6 +528,7 @@ st.on = () => { const c = $('#cst'); if (c) c.textContent = status(); const e = 
 if (CO) CO.start({ C, S, D, M: C.M, st, ui, V, A, SH, $, esc, n1, ltr, ic, dm, sh, dur, clk, MON, DAYS, FIVE, STR, dv, dayRow, today, he, setTxt, lineChart, spark, dnum, dTicks, bodies, figure, vs, WM, week8, cmpTable, storyList, moveList, oddLine, noteRows, weekPick, weekNav, vol, links, measBody, sleepBox, seg, DEMO, MEAS, status });
 document.body.insertAdjacentHTML('beforeend', DEFS); Aura.init(); draw(true); st.sync(true);
 if (!DEMO && !CODE && !CO && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+if (!DEMO && !CO) try { navigator.storage?.persist?.().catch(() => { }); } catch { } // לבקש מהאייפון לא למחוק רישומים שעוד לא נשלחו
 window.__app = { st, ui, draw };
 if (!DEMO && !CO && !link()) SH.set();
 })();

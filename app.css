@@ -3,12 +3,12 @@
 :root{--g:#090E13;--s:#131C25;--s2:#1D2935;--ln:rgba(160,190,215,.13);--t:#F1F5F8;--m:#A5B3BF;--w:#FFAA6A;--w2:#B4592A;--c:#93C3EA;--q:#3A4A58;--bad:#F09A94;--sand:#DCC9A4;
 --pane:linear-gradient(180deg,rgba(58,80,100,.44),rgba(28,41,54,.5));--edge:inset 0 1px 0 rgba(215,235,250,.13),inset 0 0 0 1px rgba(160,190,215,.07);--lift:0 18px 34px -18px rgba(0,0,0,.75);--spring:cubic-bezier(.2,1.1,.3,1);color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html{background:var(--g)}
+html{background:var(--g);-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;color:var(--t);font:16px/1.45 'Noto Sans Hebrew',system-ui,sans-serif;direction:rtl;overflow-x:clip;overscroll-behavior-y:none}
 #aura{position:fixed;inset:0;width:100%;height:100%;z-index:-1;view-transition-name:aura}.sparks{position:fixed;inset:0;width:100%;height:100%;z-index:70;pointer-events:none}
 h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
 button,input,textarea,select{font:inherit;color:inherit}
-button{border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;transition:transform .18s var(--spring),background .2s,color .2s,box-shadow .2s,opacity .2s}
+button{border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:transform .18s var(--spring),background .2s,color .2s,box-shadow .2s,opacity .2s}
 button:active{transform:scale(.96)}button:disabled{opacity:.3;cursor:default}
 :focus-visible{outline:2px solid var(--c);outline-offset:3px}
 svg{display:block}
@@ -136,7 +136,7 @@ svg.ch{width:100%;direction:ltr;overflow:visible;margin-top:14px;touch-action:pa
 header.top{padding:16px 24px 0}header.top h1{font-size:32px;font-weight:750}h1.find{font-size:27px;line-height:1.24;font-weight:750;text-wrap:balance}.clock{font-size:84px;line-height:.95;font-weight:800;font-stretch:66%;font-variant-numeric:tabular-nums}
 /* sheets and forms */
 .veil{position:fixed;inset:0;z-index:40;background:rgba(3,6,9,.62);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);display:flex;align-items:flex-end;justify-content:center;animation:fade .22s}
-.sheet{width:100%;max-width:460px;max-height:90dvh;overflow:auto;background:linear-gradient(180deg,#22303D,#121A22 320px);box-shadow:inset 0 1px 0 rgba(215,235,250,.2),0 -20px 60px rgba(0,0,0,.6);border-radius:32px 32px 0 0;padding:30px 20px calc(22px + env(safe-area-inset-bottom));animation:rise .42s var(--spring);position:relative}.sheet::before{content:'';position:absolute;top:10px;left:50%;width:40px;height:5px;margin-left:-20px;border-radius:3px;background:rgba(200,220,235,.28)}.sheet:focus{outline:none}
+.sheet{width:100%;max-width:460px;max-height:90dvh;overflow:auto;overscroll-behavior:contain;background:linear-gradient(180deg,#22303D,#121A22 320px);box-shadow:inset 0 1px 0 rgba(215,235,250,.2),0 -20px 60px rgba(0,0,0,.6);border-radius:32px 32px 0 0;padding:30px 20px calc(22px + env(safe-area-inset-bottom));animation:rise .42s var(--spring);position:relative}.sheet::before{content:'';position:absolute;top:10px;left:50%;width:40px;height:5px;margin-left:-20px;border-radius:3px;background:rgba(200,220,235,.28)}.sheet:focus{outline:none}
 @keyframes rise{from{transform:translateY(100%)}}
 .sheet h2{font-size:24px;font-weight:750}.sheet h3{margin:22px 0 10px}.sheet .tile{background:rgba(120,150,175,.14);box-shadow:var(--edge)}
 .big{display:grid;grid-template-columns:62px 1fr 62px;align-items:center;direction:ltr;margin-top:10px}.big input{border:0;background:none;width:100%;text-align:center;font-size:60px;line-height:1.1;font-weight:700;font-stretch:66%;font-variant-numeric:tabular-nums;border-radius:12px;padding:0}
@@ -176,3 +176,4 @@ textarea,.f{width:100%;border:0;box-shadow:inset 0 0 0 1px rgba(160,190,215,.22)
 @media (max-height:700px){.otop{min-height:96px;grid-template-columns:88px 1fr;padding-top:6px}.otop .ringw.s{width:88px;height:88px}.otop .ringw.s .rin b{font-size:29px}.otop .mini,.otop .mini svg{height:88px}.pad button{min-height:52px}.rail{padding-top:10px}.rail button{min-height:72px}}
 @media (max-width:359px){.did button{padding:0 10px;font-size:14px}.wrow input{font-size:38px}.a4 button,.a5 button{font-size:18px}}
 .t-today .askb+.hero .b3{height:clamp(110px,15dvh,170px)}
+.grab{position:absolute;top:0;left:0;right:0;height:50px;touch-action:none;cursor:grab;z-index:1}
